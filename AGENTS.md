@@ -126,7 +126,10 @@ node --test 'test/*.node-test.mjs'
   この repo の `actions.lock` が固定する。**PAUSE には試験用のサーバーが無く、送ったものは取り消せない。**
   sandbox では試さず、CPAN の取り込み先の実際のリリースで確かめるとユーザーが決めた（#16）。
   呼ぶ側の `cpan` 環境の secret は、`secrets: inherit` を付けて呼べば `upload` のジョブから読める。
-  2026-11-10 に coveralls-perl の v1.1.0 で確かめた（付けない形は試していない）
+  2026-11-10 に coveralls-perl の v1.1.0 で確かめた（付けない形は試していない）。
+  **inherit なので、呼ぶ側の secret はすべてこの workflow へ渡る。`build` のジョブ（依存のコードが
+  走るジョブ）では `secrets.*` を参照しない。** 参照するのは `upload` の PAUSE_USER / PAUSE_PASSWORD
+  だけにする（kan/p5-web-service-mailgun#33 のレビューで出た指摘）
 - `.github/workflows/build-go.yml` と `.github/workflows/release-go.yml`: 同じく取り込み先から呼ぶ
   reusable workflow。中の action はこの repo の `actions.lock` が固定する。sandbox は Go の repo では
   ないので、Go の取り込み先の実際のリリースで確かめる。取り込み先は immutable releases を有効にして
