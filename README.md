@@ -126,6 +126,9 @@ it fails. It fails when:
   `1.2.4` never gets a tag). That is why the message lists every untagged section, oldest
   first: tag them in that order. With no tags at all (tagpr passes `v0.0.0`) the check is
   skipped, so a repository that released without tags can adopt tagpr.
+- `CHANGELOG.md` already has a section for the version tagpr proposes. With tags this is
+  caught by the check above; without any, it happens when tagpr proposes the version of an
+  old section. Tag the commit that released it, so that tagpr proposes the next version.
 - A file in `versionFile` is not at the version tagpr proposes, or is not a `*.json`, a
   `Cargo.toml`, a `VERSION` or a `*.pm`. A `*.pm` also fails when it sets `$VERSION` on no
   line or on more than one, or in any other form (`$VERSION = eval $VERSION;`,
