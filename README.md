@@ -476,7 +476,8 @@ jobs:
 - A version that `npm view` cannot look up for a reason other than E404 (a registry error,
   say) fails the run instead of being staged: whether it is already out is not known.
 - The files of `release-files` are attached by their names, so two of them with the same
-  name fail `build`, before anything is published.
+  name fail `build`, before anything is published. So does a file that the build did not
+  make: each line is one file (not a glob or a directory).
 - A version already public on npm is not staged again, so "Re-run all jobs" after the
   approval goes on to the release. A release that is already there gets the notes, the
   title and the files again.
