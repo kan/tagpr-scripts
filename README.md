@@ -206,7 +206,7 @@ jobs:
   ```yaml
   name: tagpr-label
   on:
-    pull_request_target:
+    pull_request:
       types: [labeled, unlabeled]
   permissions: {}
   jobs:
@@ -222,11 +222,16 @@ jobs:
   with `workflow_dispatch` on the release branch, so the release pull request is rebuilt
   at the version its labels ask for and marked ready again. Without it, a release pull
   request merged before a rebuild releases the version it had before the label. It checks
-  nothing out, so `pull_request_target` runs no code from the pull request. It needs no
-  GitHub App: a label added by a member with write access starts the run without the
-  approval that `pull_request` asks for on a pull request made by `GITHUB_TOKEN` (labels
-  from outside collaborators may still wait for approval, depending on the repository's
-  Actions settings).
+  nothing out and runs no code from the pull request. It needs no GitHub App: the approval
+  that `pull_request` asks for on a pull request made by `GITHUB_TOKEN` is for `opened`,
+  `synchronize` and `reopened`; a label added by a member with write access starts the run
+  without it (labels from outside collaborators may still wait for approval, depending on
+  the repository's Actions settings).
+  - **Use `pull_request`, not `pull_request_target`.** Since 2026-12-02 GitHub blocks
+    `pull_request_target` in public repositories by default, and every run ends in
+    `startup_failure` before any job starts, on every pull request that gets a label. A
+    repository that still calls it on `pull_request_target` changes `on:` to
+    `pull_request` when it pulls this version: the workflow fails on any other event.
   - It starts `.github/workflows/tagpr.yml`, so keep that name and its
     `workflow_dispatch:` trigger. A run started by `workflow_dispatch` always runs tagpr,
     even with nothing to release.
