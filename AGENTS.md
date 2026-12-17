@@ -12,14 +12,15 @@
 `scripts/release-*.mjs` を 1 つにまとめたもの）。npm でない repo も
 `release-prepare.mjs --changelog-only` で CHANGELOG の処理だけを使える（Go の roji / notify-slack /
 hokora が使っている）。Tauri の pike / musql は `--cargo src-tauri` で Cargo.lock も揃える。
-CPAN の coveralls-perl / p5-smart-options / p5-web-service-mailgun は、版を Perl モジュールと
-`META.json` に持ち、`master` からリリースする。
+CPAN の coveralls-perl / p5-smart-options / p5-web-service-mailgun / p5-acme-prettycure は、版を
+Perl モジュールと `META.json` に持ち、`master` からリリースする。
 シェルのツールの booch / booch-win は、版をルートの `VERSION` に持つ（`--changelog-only`）。
+全部の取り込み先は、下の「取り込み先へ届ける」の末尾にある。
 
 | ファイル | 呼ぶもの | 役割 |
 |---|---|---|
 | `release-prepare.mjs` | tagpr（`.tagpr` の `postVersionCommand`） | `## [Unreleased]` を `## [X.Y.Z] - <JST の日付>` にし、空の `## [Unreleased]` を置き直し、末尾のリンク定義の先頭にその版のリンクを足す。`package-lock.json` の版を `package.json` に揃える（`--changelog-only` では揃えない）。`--credits` では、ルートの `CREDITS` を `TAGPR_ARTIFACT_DIR/CREDITS`（共通の tagpr.yml の `go-credits` が作る）でバイト列のまま置き換える |
-| `release-notes.mjs` | 共通の publish の workflow（`publish-npm.yml`、`publish-cpan.yml`）と、それを使わない取り込み先の publish のワークフロー | CHANGELOG の 1 つの節の本文を出す。publish 前の存在確認と、GitHub Release の本文に使う。プレリリースのタグ（`vX.Y.Z-*`）では `Unreleased` の節を出す。段落と項目の折り返しは 1 行につなぐ（`unwrapLines`） |
+| `release-notes.mjs` | 共通の publish の workflow（`publish-npm.yml`、`publish-cpan.yml`）、`build-go.yml` の check のジョブと、それを使わない取り込み先の publish のワークフロー | CHANGELOG の 1 つの節の本文を出す。publish 前の存在確認と、GitHub Release の本文に使う。プレリリースのタグ（`vX.Y.Z-*`）では `Unreleased` の節を出す。段落と項目の折り返しは 1 行につなぐ（`unwrapLines`） |
 | `release-pending.mjs` | 共通の workflow（tagpr の前） | 出すものがあるかを判定する。`## [Unreleased]` が空で、最新のタグ（標準入力の ref の一覧から決める）より新しい版の節も無ければ `false`、ほかは `true`。`false` なら workflow は tagpr を走らせず（#13）、draft のリリース PR を閉じる（#14）。`false` に倒すほど閉じる PR が増える |
 | `missed-tags.mjs` | 共通の workflow（tagpr の前） | 打たれなかったタグを探すための CHANGELOG の読み取り。`untagged` は最新のタグより新しい版の節（版のタグが無ければ何も出さない）、`latest` は最新のタグの版、`newest` は標準入力の CHANGELOG のいちばん新しい版を出す。API は workflow が呼び、その版のマージコミットの cancelled の run を再実行する（#4） |
 | `changelog.mjs` | ほかのスクリプトがすべて import する | CHANGELOG の読み方（節の見出し、コードフェンス、末尾のリンク定義）と書き換え方（`stampRelease`）、日付・repo 名の決め方、プレリリースのタグの判定（`isPrereleaseTag`）、`.tagpr` の読み方（`tagprConfig`）。import しても何も実行しない。npm に依存しない |
