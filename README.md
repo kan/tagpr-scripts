@@ -503,7 +503,8 @@ jobs:
 ### The CPAN publish workflow
 
 `.github/workflows/publish-cpan.yml` here is a reusable workflow that uploads a version tag
-of a Perl module made with Minilla to PAUSE and then creates its GitHub release. Call it
+of a Perl module made with Minilla to PAUSE, with a build provenance attestation, and then
+creates its GitHub release. Call it
 from the workflow that `tagpr.yml` starts as `release-workflow`:
 
 ```yaml
@@ -520,12 +521,18 @@ jobs:
   publish:
     uses: kan/tagpr-scripts/.github/workflows/publish-cpan.yml@<commit SHA>
     permissions:
-      contents: write  # read the repository, create the release
+      contents: write           # read the repository, create the release
+      id-token: write           # Sigstore signing certificate for the attestation
+      attestations: write       # store the build provenance attestation
+      artifact-metadata: write  # storage record for the attested tarball
     secrets: inherit
     with:
       cpanm-modules: Module::Build::Tiny
 ```
 
+- **Give all four permissions.** With one missing, GitHub refuses the whole workflow file
+  and no job starts. The file that counts is the one at the tag, so fixing it on the
+  release branch does not help a tag that is already made.
 - **Call it by the same commit SHA as `tagpr.yml` and `scripts/tagpr/`.**
   `verify-subtree.mjs` checks this line too.
 - **Keep `PAUSE_TOKEN`, an API token of PAUSE, in an environment named `cpan` of the calling
@@ -547,9 +554,22 @@ jobs:
   cancelled: stopped after the upload, a version would be on CPAN with no release. This
   workflow has none of its own, so the two do not deadlock.
 - The jobs are split by what they may do. Dependency code (Minilla, the modules from
-  CPAN, the tests) runs only in `build`, which can write nothing. `upload` has no
-  permissions and no checkout, and sends the tarball from `build` to PAUSE with curl;
-  `release` (`contents: write`) only makes the release.
+  CPAN, the tests) runs only in `build`, which can write nothing. `attest` signs the
+  tarball from `build` and does nothing else; when it fails, nothing is sent to PAUSE.
+  `upload` has no permissions and no checkout, and sends the tarball to PAUSE with curl;
+  `release` (`contents: write`) only makes the release, with the tarball attached.
+- **The tarball has a build provenance attestation, signed by `publish-cpan.yml`.** It tells
+  which repository, commit and workflow made the tarball, from CPAN or from the GitHub
+  release alike (they are the same file). `gh attestation verify` accepts it only with
+  `--signer-workflow` or `--signer-repo`, because a reusable workflow signed it:
+
+  ```bash
+  gh attestation verify <tarball> --repo <owner>/<repo> \
+    --signer-workflow kan/tagpr-scripts/.github/workflows/publish-cpan.yml
+  ```
+
+  It does not tell that the dependencies were sound: code that runs in `build` can change
+  the tarball before it is signed. Versions released before this was added have none.
 - **An upload cannot be taken back**: PAUSE never takes the same file name twice, so a
   version that went out broken needs a new version. `build` checks all it can first.
 - `build` runs only on a `refs/tags/v*` ref. Before anything from CPAN is installed, it
@@ -566,11 +586,13 @@ jobs:
   `release` fails, re-run it alone: `gh run rerun <run ID> --failed`.
 - When `upload` fails with 409, PAUSE already has a file of that name. If an earlier attempt
   for the same tag sent it (its answer was lost, say), the version is out, and only the
-  release is missing. Create it by hand at the tag:
+  release is missing. Create it by hand at the tag, with the tarball that is on CPAN (one
+  made again by "Re-run all jobs" can differ from it):
 
   ```bash
+  curl -fLO https://cpan.metacpan.org/authors/id/<P>/<PA>/<PAUSE ID>/<tarball>
   node scripts/tagpr/release-notes.mjs vX.Y.Z > /tmp/notes.md
-  gh release create vX.Y.Z --title vX.Y.Z --verify-tag --notes-file /tmp/notes.md
+  gh release create vX.Y.Z <tarball> --title vX.Y.Z --verify-tag --notes-file /tmp/notes.md
   ```
 - The release's title is the tag (`vX.Y.Z`), and its text is the tag's section of
   `CHANGELOG.md`.

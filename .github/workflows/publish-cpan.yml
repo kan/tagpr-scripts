@@ -14,8 +14,14 @@ name: publish-cpan
 # | ジョブ | 権限 | すること |
 # |---|---|---|
 # | `build` | `contents: read` | 検査、テスト、`minil dist`。リリースノート（`notes`）と tarball（`dist`）を artifact に置く |
+# | `attest` | `id-token` / `attestations` / `artifact-metadata: write` | `dist` の tarball に build provenance の attestation を付けるだけ。checkout しない |
 # | `upload` | なし。呼ぶ側の repo の `cpan` 環境の PAUSE の secret | `dist` を curl で PAUSE へ送るだけ。checkout も、CPAN からの取得もしない |
-# | `release` | `contents: write` | `notes` で GitHub Release を作るだけ |
+# | `release` | `contents: write` | `notes` を本文にし、`dist` の tarball を添付して GitHub Release を作るだけ |
+#
+# **attestation の署名元はこの workflow になる**（`kan/tagpr-scripts/.github/workflows/publish-cpan.yml`）。
+# 利用者は `gh attestation verify` に `--signer-workflow` を付けて確かめる（README）ので、このファイルの
+# 名前を変えない。`attest` を分けて防ぐのは、依存のコードが署名の権限を使うことだけ。`build` で
+# tarball を書き換えられれば、書き換えられた tarball に attestation が付く
 #
 # **`build` のステップでは `secrets.*` を参照しない。** 呼ぶ側は `secrets: inherit` で呼ぶので、呼ぶ側の
 # repo の secret（PAUSE のもの以外も）がこの workflow へすべて渡る。secret が環境変数や入力として
@@ -53,7 +59,7 @@ permissions: {}
 jobs:
   build:
     name: Build and check
-    # **タグのときだけ動かす。** `workflow_dispatch` はブランチでも起動できる（後の 2 つは `needs` で止まる）
+    # **タグのときだけ動かす。** `workflow_dispatch` はブランチでも起動できる（後の 3 つは `needs` で止まる）
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout-minutes }}
@@ -207,9 +213,43 @@ jobs:
           retention-days: 7
           overwrite: true
 
+  # **PAUSE へ送る前に置く。** 送ったものは取り消せないので、署名できなかった版を送らない
+  attest:
+    name: Attest the tarball
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write           # attestation の署名に使う Sigstore の証明書
+      attestations: write       # build provenance の attestation の保存
+      artifact-metadata: write  # attestation を付けた成果物の記録
+    steps:
+      # checkout しない。依存のコードも、取り込み先のコードも走らせない。
+      #
+      # **`build` が渡す名前は、依存のコードが書き換えられる。** `../` や glob、改行があると、tarball で
+      # ないファイルに署名し、Release に添付しうる。後のジョブもこのジョブの成功を待つので、ここで
+      # 1 回だけ確かめる
+      - name: Check the name of the tarball
+        env:
+          TAG: ${{ github.ref_name }}
+          TARBALL: ${{ needs.build.outputs.tarball }}
+        run: |
+          name="${TARBALL%"-${TAG#v}.tar.gz"}"
+          if [ "$name" = "$TARBALL" ] || [[ ! "$name" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]*$ ]]; then
+            printf '::error::%q is not the name of a tarball of %s\n' "$TARBALL" "$TAG"
+            exit 1
+          fi
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: dist
+          path: ${{ runner.temp }}/dist
+      - uses: actions/attest@v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/dist/${{ needs.build.outputs.tarball }}
+
   upload:
     name: Upload to PAUSE
-    needs: build
+    needs: [build, attest]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # **PAUSE の認証情報は、呼ぶ側の repo の `cpan` 環境に置く**（repo の secret にしない。このジョブ
@@ -312,7 +352,7 @@ jobs:
     name: Create the GitHub release
     # **PAUSE へ送った後に置く。** 逆にすると、送るのに失敗した版の Release が残る。ここだけ落ちたら
     # `gh run rerun <run ID> --failed` でこのジョブだけをやり直す
-    needs: upload
+    needs: [build, upload]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -322,9 +362,17 @@ jobs:
         with:
           name: notes
           path: ${{ runner.temp }}/notes
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: dist
+          path: ${{ runner.temp }}/dist
+      # 添付があると、gh は draft で作って添付してから公開する。添付に失敗した Release は公開されない
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --title "$TAG" --verify-tag --notes-file "$RUNNER_TEMP/notes/release-notes.md"
+          TARBALL: ${{ needs.build.outputs.tarball }}
+        run: >-
+          gh release create "$TAG" "$RUNNER_TEMP/dist/$TARBALL"
+          --title "$TAG" --verify-tag --notes-file "$RUNNER_TEMP/notes/release-notes.md"
