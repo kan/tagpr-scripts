@@ -26,6 +26,7 @@ version in a Perl module and `META.json`, and releases from `master`. The shell 
 | `npm-lock.mjs` | (imported by `release-prepare.mjs`) | The `package.json` / `package-lock.json` part |
 | `cargo-lock.mjs` | (imported by `release-prepare.mjs`) | The `Cargo.toml` / `Cargo.lock` part, with `--cargo <dir>` |
 | `version-files.mjs` | (imported by `release-prepare.mjs`) | Checks that every `versionFile` in `.tagpr` is at the proposed version |
+| `build-goxz.sh` | The Go build workflow, and the CI of pull requests of a Go repository that builds with goxz | Makes the release archives and `checksums.txt` in `dist/`, from `tools/release/goxz.args` |
 | `verify-minil.pl` | The CI of pull requests of a CPAN module | Checks that the committed `README.md`, `META.json` and `Build.PL` are what `minil build` makes. In Perl, for the `perl` container that has no Node |
 | `minilla.cpanfile` | `cpanm`, in the CPAN publish workflow and that CI | The version of Minilla |
 
@@ -380,7 +381,7 @@ example: `tagpr.yml` starts `publish.yml` with `workflow_dispatch` on the new ta
 For a repository that keeps its version only in tags (Go, for example), set
 `versionFile = -` and `postVersionCommand = node scripts/tagpr/release-prepare.mjs --changelog-only`.
 [notify-slack's workflows](https://github.com/kan/notify-slack/tree/main/.github/workflows)
-are a complete example with GoReleaser.
+are a complete example.
 
 For a Tauri app, list every file that holds the version, and let `--cargo` bring
 `Cargo.lock` along (drop `--changelog-only` when `package.json` is in the list too):
@@ -643,7 +644,8 @@ jobs:
 ### The Go release workflows
 
 `.github/workflows/build-go.yml` and `.github/workflows/release-go.yml` here are two
-reusable workflows for a Go repository that releases with GoReleaser. `build-go.yml` checks
+reusable workflows for a Go repository that releases with GoReleaser or
+[goxz](https://github.com/Songmu/goxz). `build-go.yml` checks
 a version tag, builds the archives and attests them; `release-go.yml` makes the GitHub
 release from them. They are two so that a job of the repository's own can go before,
 between or after them (roji pushes a Docker image between them and updates a Homebrew
@@ -677,12 +679,39 @@ jobs:
 ```
 
 - **The repository follows these conventions.** At the root: `go.mod`, `CHANGELOG.md`,
-  `CREDITS` (commit the first one by hand) and the GoReleaser config, with
-  `checksum.name_template: checksums.txt` (GoReleaser's default name has the project and
-  the version in it). GoReleaser and gocredits are `tool`s of
+  and `CREDITS` (commit the first one by hand; the tagpr workflow's `go-credits` makes it
+  from then on). The builder (GoReleaser or goxz) and gocredits are `tool`s of
   `tools/release/go.mod`, a module of their own (in the root `go.mod`, minimal version
   selection could let their dependencies raise the versions linked into the binary).
-  `CREDITS` is made by the tagpr workflow's `go-credits`.
+- **The builder is goxz when `tools/release/goxz.args` exists, and GoReleaser otherwise.**
+  GoReleaser needs its config at the root, with `checksum.name_template: checksums.txt`
+  (its default name has the project and the version in it). Having both files is an error.
+- **With goxz, each line of `tools/release/goxz.args` is the arguments of one run**, and one
+  run makes one kind of archive. Separate the arguments with spaces; there is no quoting.
+  Put the flags first, then each package as `.` or `./path` (no `./...`). Empty lines and lines that start with `#` are skipped:
+
+  ```
+  # server
+  -n hokora -os linux -arch amd64,arm64 -include NOTICE,docs/OPERATIONS.md .
+  # client
+  -n hokora-client -os linux -arch amd64,arm64 -include NOTICE ./cmd/hokora-client
+  ```
+
+  `scripts/tagpr/build-goxz.sh vX.Y.Z` runs them with `CGO_ENABLED=0` and
+  `-build-ldflags '-s -w'`, and makes `dist/checksums.txt` for all the archives. It sets
+  `-pv`, `-d` and `-checksum`, so a line cannot; `-C` and `-o` are refused too. Put `dist/`
+  in `.gitignore`.
+  - goxz decides the shape of the archives: the files are in a directory
+    `<name>_<version>_<os>_<arch>/`, macOS gets a zip, and `README`, `LICENSE`, `CREDITS`
+    and `CHANGELOG` at the root always go in. A binary is named after the directory of its
+    package, so for `.` it takes the name of the checkout's directory.
+  - **Run the script in the CI of pull requests too**, with any version. It is the only
+    check of the file before a tag, and builds everything as the release does:
+
+    ```yaml
+    - name: Build the release archives
+      run: bash scripts/tagpr/build-goxz.sh v0.0.0
+    ```
 - **Call both by the same commit SHA as `tagpr.yml` and `scripts/tagpr/`.**
   `verify-subtree.mjs` checks these lines too.
 - **Keep the `concurrency` in the calling workflow**, one run per tag that is never
@@ -697,7 +726,8 @@ jobs:
   - `build` checks that the running Go is the `toolchain` line of `go.mod` (or its `go`
     line when there is none; a `go` line of `X.Y` needs a `toolchain` line), runs
     `goreleaser release --clean --skip=publish` from `tools/release/go.mod` with no token
-    and `GORELEASER_CURRENT_TAG` set to the tag, and attests every archive listed in
+    and `GORELEASER_CURRENT_TAG` set to the tag (or `build-goxz.sh`, and then checks that
+    the working tree is still what the tag holds), and attests every archive listed in
     `dist/checksums.txt`. It uploads those archives, `checksums.txt` and `extra-files` as
     the artifact `release-dist`, keeping their paths under `dist/`. Download it to `dist`
     in a job of your own to use them.
