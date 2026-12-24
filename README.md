@@ -528,11 +528,21 @@ jobs:
 
 - **Call it by the same commit SHA as `tagpr.yml` and `scripts/tagpr/`.**
   `verify-subtree.mjs` checks this line too.
-- **Keep `PAUSE_USER` and `PAUSE_PASSWORD` in an environment named `cpan` of the calling
-  repository**, not in its repository secrets, so that only the `upload` job reads them.
+- **Keep `PAUSE_TOKEN`, an API token of PAUSE, in an environment named `cpan` of the calling
+  repository**, not in its repository secrets, so that only the `upload` job reads it.
   The `environment: cpan` of that job is the calling repository's. Pass
   `secrets: inherit` too; whether the job sees the environment's secrets without it has
   not been tried. Limit which refs may deploy to the environment (tags `v*`).
+  - Make the token at <https://pause.perl.org/pause/authenquery?ACTION=new_token>, and leave
+    "IP Ranges" empty (the runners' addresses change). PAUSE shows the token once, as
+    `<PAUSE ID>:<token ID>:<value>`; set all of it:
+    `gh secret set PAUSE_TOKEN --env cpan --repo <owner>/<repo>`. It can only upload.
+  - **A token lasts 180 days at most, and cannot be extended.** With an expired one, `upload`
+    fails with `Invalid token`, and nothing is sent. Make a new token, set it, and re-run
+    the job: `gh run rerun <run ID> --failed`.
+  - Without `PAUSE_TOKEN`, `upload` sends with the account's password, from `PAUSE_USER` and
+    `PAUSE_PASSWORD` in the same environment. This is for the move to tokens only, and will
+    be removed. Delete the two once a release has gone out with the token.
 - **Keep the `concurrency` in the calling workflow**, one run per tag that is never
   cancelled: stopped after the upload, a version would be on CPAN with no release. This
   workflow has none of its own, so the two do not deadlock.
@@ -554,6 +564,14 @@ jobs:
   `"^scripts/"` in `exclude_match` of `[FileGatherer]` in `minil.toml`.
 - "Re-run all jobs" of a finished run stops at the check for a release. When only
   `release` fails, re-run it alone: `gh run rerun <run ID> --failed`.
+- When `upload` fails with 409, PAUSE already has a file of that name. If an earlier attempt
+  for the same tag sent it (its answer was lost, say), the version is out, and only the
+  release is missing. Create it by hand at the tag:
+
+  ```bash
+  node scripts/tagpr/release-notes.mjs vX.Y.Z > /tmp/notes.md
+  gh release create vX.Y.Z --title vX.Y.Z --verify-tag --notes-file /tmp/notes.md
+  ```
 - The release's title is the tag (`vX.Y.Z`), and its text is the tag's section of
   `CHANGELOG.md`.
 - Inputs:
