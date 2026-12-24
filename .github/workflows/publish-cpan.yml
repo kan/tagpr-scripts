@@ -42,7 +42,7 @@ on:
         type: string
         default: prove -lr t
       cpanm-modules:
-        description: Minilla と Pod::Markdown::Github のほかに cpanm で入れるモジュール（空白区切り。minil.toml の module_maker が Module::Build::Tiny なら、それ）
+        description: Minilla のほかに cpanm で入れるモジュール（空白区切り。minil.toml の module_maker が Module::Build::Tiny なら、それ）
         type: string
         default: ''
       perl-version:
@@ -68,8 +68,7 @@ jobs:
     outputs:
       tarball: ${{ steps.dist.outputs.tarball }}
     steps:
-      # 履歴ごと取る。Minilla は META.json の x_contributors を `git log` から作るので、浅い clone では
-      # 空の一覧で出てしまう。タグがリリースのブランチの上にあるかも、履歴から確かめる
+      # 履歴ごと取る。タグがリリースのブランチの上にあるかを、履歴から確かめる
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
@@ -154,8 +153,11 @@ jobs:
         with:
           perl-version: ${{ inputs.perl-version }}
 
-      # テストの依存と、`minil dist` の依存（Minilla と、minil.toml の markdown_maker）。develop の
-      # 依存のほかのもの（author tests 用）は入れない
+      # テストの依存と、Minilla。Minilla の版は minilla.cpanfile が決める。develop の依存（author tests
+      # 用や、minil.toml の markdown_maker）は入れない。
+      #
+      # `--cpanfile` は、cpanm が最後の引数のディレクトリへ移ってから読む。repo のルートからのパスを
+      # 渡すと見つからず、"Configuring ... failed" で落ちる。`./` が無いとモジュール名として扱われる
       - name: Install dependencies
         env:
           CPANM_MODULES: ${{ inputs.cpanm-modules }}
@@ -163,7 +165,10 @@ jobs:
           set -euo pipefail
           read -ra extra <<<"$CPANM_MODULES"
           cpanm --quiet --notest --installdeps --with-configure .
-          cpanm --quiet --notest Minilla Pod::Markdown::Github "${extra[@]}"
+          cpanm --quiet --notest --installdeps --cpanfile minilla.cpanfile ./scripts/tagpr
+          if [ "${#extra[@]}" -gt 0 ]; then
+            cpanm --quiet --notest "${extra[@]}"
+          fi
 
       # 入力は呼ぶ側の workflow のファイルに書いたものなので、式で `run:` に埋めず、環境変数で渡す
       - name: Test
@@ -173,6 +178,11 @@ jobs:
 
       # 取り込み先の CI（pull request で走る dist のジョブ）も同じ形で tarball を作り、リリース PR の
       # 段階で確かめる。
+      #
+      # **`--skip-prepare`: コミットされた README.md / META.json / Build.PL をそのまま入れる（#25）。**
+      # PR でレビューしたものが配布物になる。Minilla が補うのは META.json の `provides` と
+      # `release_status` だけ。元のファイルより古いままでもここでは分からないので、取り込み先の PR の CI が
+      # `scripts/tagpr/verify-minil.pl` で確かめる（README）。
       #
       # `--no-test`: テストは上で走らせた。`minil dist` は xt/ の author tests（綴り、ネットワーク越しの
       # PAUSE の権限など）も走らせるが、それはリリースを止める理由にしない。
@@ -185,7 +195,7 @@ jobs:
           set -euo pipefail
           name="$(node -p 'require("./META.json").name')"
           tarball="$name-${TAG#v}.tar.gz"
-          minil dist --no-test
+          minil dist --no-test --skip-prepare
           if [ ! -f "$tarball" ]; then
             echo "::error::minil dist did not make $tarball"
             ls -- *.tar.gz >&2 || true

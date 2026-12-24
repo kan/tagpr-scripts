@@ -26,6 +26,8 @@ version in a Perl module and `META.json`, and releases from `master`. The shell 
 | `npm-lock.mjs` | (imported by `release-prepare.mjs`) | The `package.json` / `package-lock.json` part |
 | `cargo-lock.mjs` | (imported by `release-prepare.mjs`) | The `Cargo.toml` / `Cargo.lock` part, with `--cargo <dir>` |
 | `version-files.mjs` | (imported by `release-prepare.mjs`) | Checks that every `versionFile` in `.tagpr` is at the proposed version |
+| `verify-minil.pl` | The CI of pull requests of a CPAN module | Checks that the committed `README.md`, `META.json` and `Build.PL` are what `minil build` makes. In Perl, for the `perl` container that has no Node |
+| `minilla.cpanfile` | `cpanm`, in the CPAN publish workflow and that CI | The version of Minilla |
 
 **Only Node's built-in modules.** The tagpr job holds a token that can push to the
 repository, so it runs no dependency code: no `npm ci`, nothing fetched at run time. That
@@ -579,9 +581,41 @@ jobs:
   section of `CHANGELOG.md`. A prerelease tag (`vX.Y.Z-rc.1`) fails: it is not a Perl
   version. `.tagpr` must have a `versionFile` (the module's `.pm` and `META.json`), or
   the run fails there.
-- The tarball is made with `minil dist --no-test` (the tests ran before it), named from
-  `name` of `META.json` and the version, and must not hold `scripts/tagpr/`: put
+- The tarball is made with `minil dist --no-test --skip-prepare` (the tests ran before it),
+  named from `name` of `META.json` and the version, and must not hold `scripts/tagpr/`: put
   `"^scripts/"` in `exclude_match` of `[FileGatherer]` in `minil.toml`.
+- **The committed `README.md`, `META.json` and `Build.PL` go out as they are**
+  (`--skip-prepare`; Minilla only fills in `provides` and `release_status` of `META.json`).
+  Nothing makes them again at the release, so check in the CI of pull requests that they are
+  up to date, and that the tarball can be made. In a `perl` container, from the root:
+
+  ```yaml
+  # The whole history: Minilla reads `git log`.
+  - uses: actions/checkout@v7.0.1
+    with:
+      fetch-depth: 0
+      persist-credentials: false
+  - name: Configure git
+    run: git config --system --add safe.directory '*'
+  - name: Install Minilla
+    run: |
+      cpanm --quiet --notest --with-develop --installdeps --cpanfile minilla.cpanfile ./scripts/tagpr
+      cpanm --quiet --notest Module::Build::Tiny
+  - name: Build the tarball
+    run: minil dist --no-test --skip-prepare
+  - name: Check the files made by Minilla
+    run: perl scripts/tagpr/verify-minil.pl
+  ```
+
+  `verify-minil.pl` runs `minil build` and fails with a diff when a file changes. The fix is
+  to run `minil build` and commit the result. It does not compare three fields of
+  `META.json` that change with no change to the sources: `generated_by`,
+  `x_serialization_backend` and `x_contributors`. A new contributor is therefore listed on
+  CPAN only from the next time somebody commits the result of `minil build`.
+- **`minilla.cpanfile` here sets the version of Minilla**, for the release and for that job.
+  `--cpanfile` takes the name as seen from `./scripts/tagpr`, not from the root.
+  `--with-develop` adds the `markdown_maker` (Pod::Markdown::Github), which only making the
+  files again needs.
 - "Re-run all jobs" of a finished run stops at the check for a release. When only
   `release` fails, re-run it alone: `gh run rerun <run ID> --failed`.
 - When `upload` fails with 409, PAUSE already has a file of that name. If an earlier attempt
@@ -599,8 +633,7 @@ jobs:
 - Inputs:
   - `test`: the commands to run after the dependencies are installed, with bash, from the
     root (default `prove -lr t`).
-  - `cpanm-modules`: modules to install besides Minilla and Pod::Markdown::Github,
-    separated by spaces (`Module::Build::Tiny` when `module_maker` of `minil.toml` is
+  - `cpanm-modules`: modules to install besides Minilla, separated by spaces (`Module::Build::Tiny` when `module_maker` of `minil.toml` is
     `ModuleBuildTiny`).
   - `perl-version`: given to actions-setup-perl (default `5.44`).
   - `timeout-minutes`: for the `build` job (default 30).

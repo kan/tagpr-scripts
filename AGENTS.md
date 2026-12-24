@@ -28,7 +28,10 @@ Perl モジュールと `META.json` に持ち、`master` からリリースす�
 | `version-files.mjs` | `release-prepare.mjs` が import する | `.tagpr` の `versionFile` を `git config` で読み、並んだ全部のファイルの本来の版（`*.json` は最上位の `"version"`、`Cargo.toml` は `[package]`、`VERSION` は中身の全体、`*.pm` は `our $VERSION = "X.Y.Z";` のちょうど 1 行）が提案の版かを確かめる。tagpr は各ファイルで今の版の最初の 1 か所しか書き換えず、別の行に当たっても何も落ちないため |
 | `verify-subtree.mjs` | 取り込み先の PR の CI | 取り込み先の `HEAD:scripts/tagpr` の tree と、`.github/workflows/` で呼ぶ `kan/tagpr-scripts/.github/workflows/<workflow>@<SHA>`（tagpr.yml、tagpr-label.yml、publish-npm.yml、publish-cpan.yml、build-go.yml、release-go.yml。名前を問わず拾う）の commit の tree が同じかを確かめる。呼ぶ行はすべて同じ commit であること |
 | `release-tag.mjs` | 共通の publish の workflow（`publish-npm.yml`、`publish-cpan.yml`）の build のジョブ（依存を入れる前）、`build-go.yml` の check のジョブ | タグが `vX.Y.Z` の形か、`package.json`（あれば）と `.tagpr` の `versionFile` のすべて（`versionFileMismatch`）の版がタグの版か、タグの commit が `.tagpr` の `releaseBranch`（`origin/<branch>`）の上にあるかを確かめる。`prerelease=`（`isPrereleaseTag`。`release-notes.mjs` と同じ規則）と、`package.json` があれば `spec=`（`name@version`）を `$GITHUB_OUTPUT` の形で出す |
-| `test/release.node-test.mjs` | `node --test` | `verify-subtree.mjs` を除く上の 8 つのテスト |
+| `verify-minil.pl` | CPAN の取り込み先の PR の CI（`dist` のジョブ） | `minil build` を走らせ、コミットされた `README.md` / `META.json` / `Build.PL` が作り直したものと同じかを確かめる（#25）。`META.json` の `generated_by` / `x_serialization_backend` / `x_contributors` は比べない。perl のコンテナに Node が無いので Perl で書く。コアモジュールだけを使う |
+| `minilla.cpanfile` | `publish-cpan.yml` と、CPAN の取り込み先の `dist` のジョブ（`cpanm --cpanfile`） | Minilla と `Pod::Markdown::Github` の版。版は手で上げる（Dependabot は見ない） |
+| `test/release.node-test.mjs` | `node --test` | `verify-subtree.mjs` を除く、上の `.mjs` の 8 つのテスト |
+| `test/verify-minil.node-test.mjs` | `node --test` | `verify-minil.pl` のテスト。`minil` は、決めた中身を書き出すシェルスクリプトに差し替える |
 | `test/verify-subtree.node-test.mjs` | `node --test` | `verify-subtree.mjs` のテスト。一時ディレクトリに upstream と取り込み先の repo を作る |
 | `.github/workflows/tagpr.yml` | 取り込み先の tagpr.yml が `uses:` で呼ぶ（reusable workflow。この repo では動かない） | 出すものが無ければ（`release-pending.mjs`）tagpr を走らせず成功で終え、残った draft のリリース PR を閉じる（`workflow_dispatch` の起動では走らせる。#14）。run は `queue: max` で並べ、後の push にマージの run を取り消させない（#4、#27）。順序は入れ替わるので、commit がもうブランチの先頭でない run は、タグを打つとき以外は tagpr を飛ばす。タグを打った run は、ブランチが先へ進んでいれば呼ぶ側の workflow を起動し直す。tagpr を走らせ、タグを打ったら annotated に打ち直し、取り込み先の publish / release をそのタグで `workflow_dispatch` する。tagpr が落ちた run ではリリース PR を draft にし、成功した run ではその run のリリース PR だけを ready に戻して、前のリリース PR を閉じる。`go-credits` では、読み取りだけのジョブで gocredits を走らせ、CREDITS を `TAGPR_ARTIFACT_DIR` で渡す（#17）。入力は README の「The tagpr workflow」 |
 | `.github/workflows/tagpr-label.yml` | 取り込み先の tagpr-label.yml が `pull_request`（`labeled` / `unlabeled`）で呼ぶ（reusable workflow） | 開いているリリース PR のラベルが付け外しされたら、その PR を draft にし、取り込み先の tagpr.yml をリリースのブランチで `workflow_dispatch` して作り直させる（#3）。`pull_request_target` は public repo では既定のポリシーで止まるので使わない（#18） |
@@ -58,6 +61,9 @@ package.json は無い。依存も無い。
   トークンを持つので、依存のコードを走らせない。`npm ci` も、実行時の取得もしない。
   **package.json を足して依存を入れようとしない。** npm パッケージではなく subtree に
   しているのも同じ理由（コードが各 repo にコミットされ、その差分でレビューされる）
+  - 例外は `verify-minil.pl` と `minilla.cpanfile`。書き込みの権限を持たないジョブ（取り込み先の
+    `dist` と `publish-cpan.yml` の `build`）でだけ使う。**tagpr のジョブから呼ばない**
+    （`.tagpr` の `command` から `minil` を呼ぶのも同じ理由でしない）
 - **CHANGELOG の読み方は `changelog.mjs` の 1 か所にだけ書く。** `release-prepare.mjs` と
   `release-notes.mjs` に別々に書くと、リリース PR は通るのに publish の検査で落ちる。
   コードフェンスの追い方も `scan` の 1 か所だけ
