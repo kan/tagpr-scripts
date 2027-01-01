@@ -89,7 +89,7 @@ jobs:
           # repo では落ちる
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -240,7 +240,7 @@ jobs:
       # 認証を試みて 401 / 404 で落ちる。** そのエラーを見たら、token ではなく OIDC の側
       # （`id-token: write`、npm の Trusted Publisher の登録）を疑う。
       # `check-latest` はランナーにある古い 24.x を使わないため（下の npm の版）
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
           check-latest: true
