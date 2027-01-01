@@ -149,7 +149,7 @@ jobs:
       # actions-setup-perl は Perl を GitHub Releases からトークン無しで取り、GitHub が匿名の通信を
       # 絞ると 504 で落ちる。tarball を作る前、PAUSE へ送る前に落ちるので、そのときは落ちたジョブを
       # 再実行する（上の notes の artifact は上書きされる）。版はこの repo の actions.lock が固定する
-      - uses: shogo82148/actions-setup-perl@v1.44.5
+      - uses: shogo82148/actions-setup-perl@v1.44.6
         with:
           perl-version: ${{ inputs.perl-version }}
 
