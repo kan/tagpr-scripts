@@ -110,7 +110,7 @@ jobs:
 
       # キャッシュを使わない。別の workflow が書いたキャッシュに、リリースを進めるかどうかを
       # 決めさせない
-      - uses: actions/setup-go@v7.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: false
@@ -143,7 +143,7 @@ jobs:
 
       # キャッシュを使わない。別の workflow が書いたキャッシュを、attestation を付ける
       # バイナリに届かせない
-      - uses: actions/setup-go@v7.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: false
