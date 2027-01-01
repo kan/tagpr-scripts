@@ -134,7 +134,7 @@ jobs:
       # **依存のコードを走らせない。** このジョブは push できるトークンを持つので、`npm ci` などは
       # しない（README の「Only Node's built-in modules」）。Node はこの repo の test.yml と同じ版に
       # 揃え、ランナーのイメージの Node の入れ替わりに左右されないようにする
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
 
@@ -382,7 +382,7 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
       - name: Start this workflow again when the branch has moved on
